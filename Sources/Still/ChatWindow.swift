@@ -118,7 +118,7 @@ struct ChatWindow: View {
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Still").font(.title2.weight(.semibold))
-                .padding(.horizontal, SidebarMetrics.inset + SidebarMetrics.labelInset)
+                .padding(.leading, SidebarMetrics.inset + SidebarMetrics.textInset)
                 .padding(.bottom, 6)
             VStack(alignment: .leading, spacing: 4) {
                 Button { closeSearch(); store.newChat() } label: {
@@ -128,26 +128,22 @@ struct ChatWindow: View {
                 .help("New chat (⌘N)")
                 Group {
                     if searching {
-                        HStack(spacing: SidebarMetrics.iconSpacing) {
-                            sidebarIcon("magnifyingglass")
-                                .foregroundStyle(.secondary)
-                                .accessibilityHidden(true)
-                            TextField("Search chats", text: $store.search)
-                                .textFieldStyle(.plain)
-                                .focused($searchFocused)
-                            Button { closeSearch() } label: {
-                                Image(systemName: "xmark.circle.fill")
-                                    .font(.system(size: 13))
-                                    .foregroundStyle(.secondary)
-                                    .frame(width: InteractionMetrics.controlSize, height: InteractionMetrics.controlSize)
+                        SidebarGridRow(symbol: "magnifyingglass") {
+                            HStack(spacing: 8) {
+                                TextField("Search chats", text: $store.search)
+                                    .textFieldStyle(.plain)
+                                    .focused($searchFocused)
+                                Button { closeSearch() } label: {
+                                    Image(systemName: "xmark.circle.fill")
+                                        .font(.system(size: 13))
+                                        .foregroundStyle(.secondary)
+                                        .frame(width: InteractionMetrics.controlSize, height: InteractionMetrics.controlSize)
+                                }
+                                .buttonStyle(HoverButtonStyle(shape: Circle()))
+                                .help("Close search")
+                                .accessibilityLabel("Close search")
                             }
-                            .buttonStyle(HoverButtonStyle(shape: Circle()))
-                            .help("Close search")
-                            .accessibilityLabel("Close search")
                         }
-                        .padding(.leading, SidebarMetrics.labelInset)
-                        .padding(.trailing, 3)
-                        .frame(height: SidebarMetrics.rowHeight)
                         .task {
                             await Task.yield()
                             if searching { searchFocused = true }
@@ -229,18 +225,9 @@ struct ChatWindow: View {
     }
 
     private func sidebarLabel(_ title: LocalizedStringKey, symbol: String) -> some View {
-        HStack(spacing: SidebarMetrics.iconSpacing) {
-            sidebarIcon(symbol).accessibilityHidden(true)
-            Text(title)
+        SidebarGridRow(symbol: symbol) {
+            Text(title).lineLimit(1)
         }
-        .padding(.horizontal, SidebarMetrics.labelInset)
-        .frame(maxWidth: .infinity, minHeight: SidebarMetrics.rowHeight, alignment: .leading)
-    }
-
-    private func sidebarIcon(_ symbol: String) -> some View {
-        Image(systemName: symbol)
-            .font(.system(size: 13, weight: .medium))
-            .frame(width: 18)
     }
 
     private func adjacentChatID(in direction: MoveCommandDirection) -> UUID? {
@@ -296,9 +283,36 @@ struct ChatWindow: View {
 
 private enum SidebarMetrics {
     static let inset: CGFloat = 8
-    static let labelInset: CGFloat = 10
+    static let rowInset: CGFloat = 10
+    static let iconWidth: CGFloat = 18
     static let iconSpacing: CGFloat = 7
     static let rowHeight: CGFloat = 30
+    static let textInset = rowInset + iconWidth + iconSpacing
+}
+
+/// Iconless rows keep the rail so text never shifts between sections or states.
+private struct SidebarGridRow<Content: View>: View {
+    var symbol: String? = nil
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        HStack(spacing: SidebarMetrics.iconSpacing) {
+            Group {
+                if let symbol {
+                    Image(systemName: symbol)
+                        .font(.system(size: 13, weight: .medium))
+                } else {
+                    Color.clear.frame(height: 1)
+                }
+            }
+            .frame(width: SidebarMetrics.iconWidth)
+            .accessibilityHidden(true)
+            content()
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.horizontal, SidebarMetrics.rowInset)
+        .frame(minHeight: SidebarMetrics.rowHeight)
+    }
 }
 
 struct SidebarRow: View {
@@ -323,19 +337,19 @@ struct SidebarRow: View {
     }
 
     var body: some View {
-        HStack(spacing: 8) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(chat.title).lineLimit(1)
-                if let excerpt { excerpt.foregroundStyle(.secondary).lineLimit(1) }
+        SidebarGridRow {
+            HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(chat.title).lineLimit(1)
+                    if let excerpt { excerpt.foregroundStyle(.secondary).lineLimit(1) }
+                }
+                .font(StillTypography.minimum)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if generating { ProgressView().controlSize(.mini).accessibilityLabel("Replying") }
             }
-            .font(StillTypography.minimum)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            if generating { ProgressView().controlSize(.mini).accessibilityLabel("Replying") }
+            .padding(.vertical, 2)
         }
         .help(chat.title)
-        .padding(.horizontal, SidebarMetrics.labelInset)
-        .padding(.vertical, 2)
-        .frame(minHeight: SidebarMetrics.rowHeight)
     }
 }
 
