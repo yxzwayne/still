@@ -1,4 +1,12 @@
+import AppKit
 import SwiftUI
+
+enum StillPalette {
+    static let accent = Color(red: 0.22, green: 0.41, blue: 0.35)
+    static let canvas = Color(nsColor: .textBackgroundColor)
+    static let selection = accent.opacity(0.18)
+    static let warning = Color.orange.opacity(0.1)
+}
 
 enum InteractionMotion {
     static let symbol = Animation.easeInOut(duration: 0.12)

@@ -2,11 +2,10 @@ import AppKit
 import SwiftUI
 import StillCore
 
-private let accent = Color(red: 0.22, green: 0.41, blue: 0.35)
-private let surface = Color(nsColor: .textBackgroundColor)
-
 struct ChatWindow: View {
     @Bindable var store: ChatStore
+    var openShowcaseSettings: (() -> Void)? = nil
+    var initialShowcaseSearch: String? = nil
     @State private var columns: NavigationSplitViewVisibility = .all
     @State private var renameID: UUID?
     @State private var renameText = ""
@@ -31,9 +30,10 @@ struct ChatWindow: View {
                         Text(issue).textSelection(.enabled)
                         HStack {
                             Button("Show Library") { NSWorkspace.shared.activateFileViewerSelecting([store.storage.fileURL]) }
+                                .disabled(store.isShowcase)
                             Button("Retry") { Task { await store.retryStorage() } }.disabled(!store.isRestored)
                         }
-                    }.padding().frame(maxWidth: .infinity, alignment: .leading).background(.orange.opacity(0.1))
+                    }.padding().frame(maxWidth: .infinity, alignment: .leading).background(StillPalette.warning)
                 }
                 if let error = store.error {
                     HStack(alignment: .top, spacing: 10) {
@@ -69,9 +69,9 @@ struct ChatWindow: View {
                             .accessibilityAddTraits(.isHeader)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
-                ChatComposer(store: store).padding(.vertical, 12)
+                ChatComposer(store: store, openShowcaseSettings: openShowcaseSettings).padding(.vertical, 12)
             }
-            .background(surface)
+            .background(StillPalette.canvas)
             .navigationTitle(store.selected?.messages.isEmpty == false ? (store.selected?.title ?? "") : "")
             .toolbarBackgroundVisibility(.automatic, for: .windowToolbar)
             .toolbar {
@@ -84,8 +84,15 @@ struct ChatWindow: View {
             }
         }
         .background(SidebarToggleAlignment())
-        .tint(accent)
-        .task { await store.restore() }
+        .tint(StillPalette.accent)
+        .task {
+            await store.restore()
+            if store.isShowcase, let initialShowcaseSearch {
+                searching = true
+                store.search = initialShowcaseSearch
+                if let id = store.state.selectedID { revealMatch(in: id) }
+            }
+        }
         .onExitCommand { if searching { closeSearch() } }
         .onChange(of: store.selected?.messages.last?.id) {
             if !store.search.isEmpty, let id = store.state.selectedID { revealMatch(in: id) }
@@ -172,7 +179,7 @@ struct ChatWindow: View {
                                            generating: store.activeReply?.conversationID == chat.id)
                             }
                             .buttonStyle(HoverButtonStyle(shape: Capsule()))
-                            .modifier(ChatGlass(shape: Capsule(), tint: accent.opacity(0.18), isVisible: isSelected))
+                            .modifier(ChatGlass(shape: Capsule(), tint: StillPalette.selection, isVisible: isSelected))
                             .accessibilityAddTraits(isSelected ? .isSelected : [])
                             .focused($focusedChatID, equals: chat.id)
                             .id(chat.id)
@@ -206,8 +213,12 @@ struct ChatWindow: View {
                 }
             }
 
-            SettingsLink {
-                sidebarLabel("Settings", symbol: "gearshape")
+            Group {
+                if let openShowcaseSettings {
+                    Button(action: openShowcaseSettings) { sidebarLabel("Settings", symbol: "gearshape") }
+                } else {
+                    SettingsLink { sidebarLabel("Settings", symbol: "gearshape") }
+                }
             }
             .buttonStyle(HoverButtonStyle(shape: Capsule()))
             .foregroundStyle(.secondary)
@@ -291,7 +302,7 @@ private enum SidebarMetrics {
     static let rowHeight: CGFloat = 30
 }
 
-private struct SidebarRow: View {
+struct SidebarRow: View {
     let chat: Conversation
     let search: String
     let generating: Bool
@@ -336,8 +347,11 @@ private struct SearchJump: Identifiable {
     let range: Range<String.Index>
 }
 
-private extension EnvironmentValues {
+extension EnvironmentValues {
     @Entry var retryModelName = ""
+}
+
+private extension EnvironmentValues {
     @Entry var activeSearchHit: SearchJump? = nil
 }
 
@@ -450,10 +464,11 @@ private struct TranscriptRow: View {
     }
 }
 
-private struct ChatComposer: View {
+struct ChatComposer: View {
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let store: ChatStore
+    var openShowcaseSettings: (() -> Void)? = nil
     @State private var editorHeight = SubmitTextView.singleLineHeight
 
     var body: some View {
@@ -461,7 +476,11 @@ private struct ChatComposer: View {
             if store.nextSettings.mode == .compatible && !store.routeReady {
                 HStack {
                     Text("Set up the server to send here.")
-                    SettingsLink { Text("Open Settings") }
+                    if let openShowcaseSettings {
+                        Button("Open Settings", action: openShowcaseSettings)
+                    } else if !store.isShowcase {
+                        SettingsLink { Text("Open Settings") }
+                    }
                 }
             }
             if store.draft.utf8.count > 48000 { Text("Shorten this message to 48,000 UTF-8 bytes to send.") }
@@ -491,7 +510,7 @@ private struct ChatComposer: View {
                 }
             }
             .padding(9)
-            .background(surface, in: shape)
+            .background(StillPalette.canvas, in: shape)
             .overlay {
                 shape.strokeBorder(.primary.opacity(contrast == .increased ? 0.45 : 0.10),
                                    lineWidth: 1)
@@ -521,7 +540,7 @@ private struct ChatComposer: View {
                 .frame(width: InteractionMetrics.controlSize, height: InteractionMetrics.controlSize)
                 .foregroundStyle(enabled ? Color.white : .secondary)
         }
-        .buttonStyle(HoverButtonStyle(shape: Circle(), tint: .black, fill: enabled ? accent : .primary.opacity(0.07)))
+        .buttonStyle(HoverButtonStyle(shape: Circle(), tint: .black, fill: enabled ? StillPalette.accent : .primary.opacity(0.07)))
         .disabled(!enabled)
         .help(busy ? "Stop reply (⌘.)" : "Send (Return) · New line (⇧Return)")
         .accessibilityLabel(label)
@@ -621,7 +640,7 @@ private struct TranscriptEdge: ViewModifier {
     }
 }
 
-private struct ChatGlass<S: Shape>: ViewModifier {
+struct ChatGlass<S: Shape>: ViewModifier {
     let shape: S
     var tint: Color? = nil
     var isVisible = true
@@ -871,7 +890,7 @@ struct CodeBlock: View {
     }
 }
 
-private struct CopyButton: View {
+struct CopyButton: View {
     let text: String
     let title: String
     @Environment(\.accessibilityReduceMotion) private var reduceMotion

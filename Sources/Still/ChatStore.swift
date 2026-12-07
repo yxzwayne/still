@@ -29,6 +29,7 @@ import StillCore
     var error: String?
     let runtime = ManagedRuntime()
     let storage: ChatStorage
+    let isShowcase: Bool
     @ObservationIgnored private var generation: Task<Void, Never>?
     @ObservationIgnored private var saveTask: Task<Void, Never>?
     private(set) var storageIssue: String?
@@ -43,6 +44,7 @@ import StillCore
     }
     var retryLabel: String { selected?.messages.last?.status == .complete ? "Regenerate" : "Retry" }
     func retryStorage() async {
+        if isShowcase { storageIssue = nil; return }
         if loadFailed {
             isRestored = false
             await restore()
@@ -60,14 +62,15 @@ import StillCore
         state.conversations.filter { search.isEmpty || $0.title.localizedCaseInsensitiveContains(search) || $0.messages.contains { $0.text.localizedCaseInsensitiveContains(search) } }.sorted { $0.updatedAt > $1.updatedAt }
     }
 
-    init() {
+    init(showcase: Bool = false) {
+        isShowcase = showcase
         let custom = ProcessInfo.processInfo.environment["STILL_DATA_DIR"]
         let directory = custom.map { URL(fileURLWithPath: $0) } ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Still")
-        storage = ChatStorage(directory: directory)
+        storage = ChatStorage(directory: showcase ? URL(fileURLWithPath: "/dev/null") : directory)
     }
 
     func restore() async {
-        guard !isRestored else { return }
+        guard !isShowcase, !isRestored else { return }
         let storage = self.storage
         let result = await Task.detached(priority: .userInitiated) { Result { try storage.load() } }.value
         guard !isRestored else { return }
@@ -200,6 +203,14 @@ import StillCore
         error = nil
         saveNow()
 
+        if isShowcase {
+            reply.message.text = "This is a sample reply. No model was started."
+            reply.message.reasoning = "The gallery uses in-memory fixtures to demonstrate the real interface."
+            reply.message.status = .complete
+            finish(reply)
+            return
+        }
+
         generation = Task { [weak self, reply] in
             guard let self else { return }
             do {
@@ -253,7 +264,7 @@ import StillCore
         reply.message.status = .stopped
         reply.message.note = "Stopped"
         finish(reply)
-        if reply.usesLocalRuntime { runtime.unload() }
+        if !isShowcase, reply.usesLocalRuntime { runtime.unload() }
         saveNow()
     }
 
@@ -281,7 +292,7 @@ import StillCore
         guard writable else { throw ChatError.message("Restore saving before changing settings.") }
         if settings.mode == .compatible || !settings.model.isEmpty {
             let endpoint = try settings.validatedEndpoint()
-            if let apiKey { try Keychain.write(apiKey, account: endpoint.absoluteString) }
+            if !isShowcase, let apiKey { try Keychain.write(apiKey, account: endpoint.absoluteString) }
         }
         state.settings = settings
         let issue = await withCheckedContinuation { continuation in
@@ -291,6 +302,7 @@ import StillCore
     }
 
     func shutdown() {
+        guard !isShowcase else { return }
         if !isRestored, !draft.isEmpty { finishRestore(Result { try storage.load() }) }
         stop()
         runtime.unload()
@@ -303,6 +315,7 @@ import StillCore
     }
 
     private func saveNow(completion: (@MainActor @Sendable (String?) -> Void)? = nil) {
+        if isShowcase { completion?(nil); return }
         saveTask?.cancel()
         saveTask = nil
         guard isRestored, writable else {
@@ -326,7 +339,7 @@ import StillCore
     }
 
     private func saveSoon() {
-        guard isRestored, writable, saveTask == nil else { return }
+        guard !isShowcase, isRestored, writable, saveTask == nil else { return }
         saveTask = Task { [weak self] in
             do {
                 try await Task.sleep(for: .seconds(1))
@@ -363,5 +376,28 @@ import StillCore
     private func updateSelected(_ change: (inout Conversation) -> Void) {
         guard let index = state.conversations.firstIndex(where: { $0.id == state.selectedID }) else { return }
         change(&state.conversations[index])
+    }
+}
+
+extension ChatStore {
+    /// Seeds the regular view hierarchy without ever loading the user's state.
+    func seedShowcase(_ snapshot: SavedState, restored: Bool = true,
+                      error: String? = nil, storageIssue: String? = nil,
+                      busyConversation: UUID? = nil, phase: String = "Connecting…", replacing: Bool = false) {
+        precondition(isShowcase)
+        state = snapshot
+        isRestored = restored
+        draft = selected?.draft ?? ""
+        focusID = nil
+        self.error = error
+        self.storageIssue = storageIssue
+        if let busyConversation,
+           let message = state.conversations.first(where: { $0.id == busyConversation })?.messages.last,
+           message.status == .streaming {
+            let reply = LiveReply(conversationID: busyConversation, message: message, started: .now)
+            reply.phase = phase
+            reply.replacing = replacing
+            activeReply = reply
+        }
     }
 }

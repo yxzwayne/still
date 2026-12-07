@@ -4,6 +4,8 @@ import StillCore
 
 struct BackendSettingsView: View {
     let store: ChatStore
+    var showcaseState: SettingsSpecimen? = nil
+    @State private var showcaseRuntimeUnloaded = false
     @State private var settings = BackendSettings()
     @State private var apiKey = ""
     @State private var originalKey = ""
@@ -35,8 +37,11 @@ struct BackendSettingsView: View {
                     Text("Compatible server").font(StillTypography.minimum.weight(.semibold))
                 }
                 Section {
-                    LabeledContent("Status", value: store.runtime.status)
-                    Button("Unload model") { store.runtime.unload() }.disabled(store.busy || !store.runtime.canUnload)
+                    LabeledContent("Status", value: runtimeStatus)
+                    Button("Unload model") {
+                        if store.isShowcase { showcaseRuntimeUnloaded = true }
+                        else { store.runtime.unload() }
+                    }.disabled(store.busy || !canUnload)
                 } header: {
                     Text("Local runtime").font(StillTypography.minimum.weight(.semibold))
                 }
@@ -53,7 +58,7 @@ struct BackendSettingsView: View {
                             NSWorkspace.shared.open(FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/Still"))
                         }
                     }
-                }
+                }.disabled(store.isShowcase)
             }.formStyle(.grouped).disabled(testing || saving)
             HStack {
                 if let saveError {
@@ -66,14 +71,23 @@ struct BackendSettingsView: View {
             }.padding(20)
         }.frame(width: 550, height: 620)
             .background {
-                SettingsEscapeHandler { window in save(closing: window) }
+                if !store.isShowcase { SettingsEscapeHandler { window in save(closing: window) } }
             }
-            .onAppear { settings = store.state.settings; loadKey() }
+            .onAppear {
+                settings = store.state.settings
+                loadKey()
+                if let showcaseState {
+                    status = showcaseState.connectionStatus
+                    testing = showcaseState == .checking
+                    saving = showcaseState == .saving
+                    saveError = showcaseState == .saveError ? "Enter the model ID used by your server." : nil
+                }
+            }
             .onChange(of: store.isRestored) { _, ready in
                 if ready { settings = store.state.settings; loadKey() }
             }
-            .onChange(of: settings.baseURL) { _, _ in loadKey(); status = "" }
-            .onChange(of: settings.model) { _, _ in status = "" }
+            .onChange(of: settings.baseURL) { _, _ in if !store.isShowcase { loadKey(); status = "" } }
+            .onChange(of: settings.model) { _, _ in if !store.isShowcase { status = "" } }
     }
 
     private func save(closing window: NSWindow? = nil) {
@@ -86,20 +100,40 @@ struct BackendSettingsView: View {
                 try await store.saveSettings(settings, apiKey: originalKey == apiKey ? nil : apiKey)
                 originalKey = apiKey
                 status = "Saved"
-                if let window, window.isVisible { window.performClose(nil) }
+                if !store.isShowcase, let window, window.isVisible { window.performClose(nil) }
             } catch {
                 saveError = error.localizedDescription
             }
         }
     }
 
+    private var runtimeStatus: String {
+        guard store.isShowcase else { return store.runtime.status }
+        return canUnload ? "Ready" : "On demand"
+    }
+
+    private var canUnload: Bool {
+        if !store.isShowcase { return store.runtime.canUnload }
+        return showcaseState == .runtimeReady && !showcaseRuntimeUnloaded
+    }
+
     private func loadKey() {
+        guard !store.isShowcase else { return }
         var connection = settings
         connection.model = "key lookup"
         originalKey = (try? connection.validatedEndpoint()).map { Keychain.read(account: $0.absoluteString) } ?? ""
         apiKey = originalKey
     }
     private func test() {
+        if store.isShowcase {
+            do {
+                _ = try settings.validatedEndpoint()
+                status = "Connected · model found"
+            } catch {
+                status = error.localizedDescription
+            }
+            return
+        }
         testing = true; status = ""
         Task {
             defer { testing = false }

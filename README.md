@@ -37,6 +37,16 @@ Only one model runs at a time. Switching stops the previous process; the next se
 
 This version supports text chat, Markdown headings/lists/quotes, inline formatting and fenced code blocks. Attachments and tool execution are not implemented. A custom compatible-server connection remains available in Settings, but the curated choices require no accounts or external inference service.
 
+## Design System
+
+Open **Window → Design System** for Still’s interactive component gallery. Switch
+between System, Light and Dark, or use Reset to replay a state. The gallery uses
+the real SwiftUI controls and AppKit composer with in-memory samples. It does
+not load models, connect to servers, or read or change your chats and settings.
+
+See the [gallery checklist](docs/DESIGN_SYSTEM.md) for the states to capture
+when checking a UI change.
+
 ## Architecture
 
 ```text
