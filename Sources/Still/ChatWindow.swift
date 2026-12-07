@@ -222,8 +222,7 @@ struct ChatWindow: View {
             }
             .buttonStyle(HoverButtonStyle(shape: Capsule()))
             .foregroundStyle(.secondary)
-            .padding(.horizontal, 0)
-            .padding(.bottom, SidebarMetrics.inset)
+            .padding([.horizontal, .bottom], SidebarMetrics.inset)
         }
         .disabled(!store.isRestored || !store.writable)
         .navigationTitle("Still")
